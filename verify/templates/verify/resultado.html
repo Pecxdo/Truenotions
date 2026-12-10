@@ -1,0 +1,154 @@
+{% load tn %}<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#FFFFFF">
+<title>{% if estado == "autentica" %}Prenda auténtica{% elif estado == "usado" %}Enlace ya utilizado{% elif estado == "caducado" %}Enlace caducado{% elif estado == "baja" %}Certificado dado de baja{% else %}No se pudo verificar{% endif %} · TrueNotions</title>
+<link rel="icon" href="{% url 'favicon' %}" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
+<style>
+  :root{
+    --tinta:#111111; --suave:#555555; --naranja:#FF5A1F; --gris:#F3F3F1; --linea:#E2E2DE; --palido:#FFC9B3;
+    --naranja-texto:#D63D00; /* naranja de marca algo más oscuro para texto pequeño: cumple AA (4.6:1) */
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#fff;color:var(--tinta);overflow-x:clip;
+       font-family:"Inter Tight",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.4}
+  :focus-visible{outline:3px solid var(--tinta);outline-offset:3px}
+  .pagina{max-width:430px;margin:0 auto;padding:22px 18px 28px}
+
+  .cab{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px}
+  .logo{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.3em}
+  .cert{font-size:11px;color:var(--suave)}
+
+  /* Hero: marca de agua + prenda + sello */
+  .hero{position:relative;height:340px;margin-top:14px;display:flex;align-items:center;justify-content:center}
+  .hero .marca{position:absolute;left:50%;top:50%;width:min(330px,100vw);height:auto;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
+  .hero img{position:relative;width:230px;max-width:72%;max-height:310px;object-fit:contain}
+  .hero .sello{position:absolute;right:12px;bottom:0}
+  .hero.sin-foto .sello,.hero.estado .sello{position:relative;right:auto;bottom:auto}
+  .hero.estado{height:270px}
+  .hero.estado .marca{width:min(250px,100vw)}
+
+  .edicion{margin:10px 0 0;font-size:12px;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--naranja-texto)}
+  h1{margin:8px 0 0;font-size:clamp(44px,15.9vw,62px);font-weight:800;letter-spacing:-.055em;line-height:.9;
+     overflow-wrap:anywhere}
+  h1.largo{font-size:clamp(34px,11.8vw,46px)}
+  h1.estado{font-size:clamp(30px,9.5vw,38px);letter-spacing:-.045em;line-height:1}
+  .tipo{margin:6px 0 0;font-size:15px;color:var(--suave)}
+  .lead{margin:10px 0 0;font-size:15px;color:var(--suave)}
+
+  .aut{margin-top:18px;padding-top:14px;border-top:3px solid var(--tinta)}
+  .aut b{display:block;font-size:20px;font-weight:800;letter-spacing:-.02em}
+  .aut span{font-size:13px;color:var(--suave)}
+
+  .chip{display:flex;align-items:center;gap:14px;margin-top:14px;padding:14px 16px;background:var(--gris);border-radius:14px}
+  .chip svg{flex:none}
+  .chip small{display:block;font-size:12px;color:var(--suave)}
+  .chip strong{display:block;font-size:17px;font-weight:700;letter-spacing:.04em}
+
+  dl{margin:4px 0 0}
+  .fila{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:13px 0;border-bottom:1px solid var(--linea)}
+  .fila:last-child{border-bottom:0}
+  .fila dt{font-size:13px;color:var(--suave)}
+  .fila dd{margin:0;font-size:14px;font-weight:600;text-align:right}
+
+  .pie{margin:12px 0 0;font-size:12px;color:var(--suave)}
+  .nota{margin-top:14px;padding:12px 14px;background:var(--gris);border-left:3px solid var(--naranja);border-radius:0 10px 10px 0;
+        font-size:14px;font-weight:600}
+  .nota.prueba{font-size:13px;font-weight:500}
+
+  /* Sello: roseta que gira, centro que aparece, check que se dibuja y dos anillos que laten */
+  .sello{position:relative}
+  .sello svg{display:block;width:100%;height:100%;overflow:visible}
+  .rosa,.giro{transform-box:fill-box;transform-origin:center;animation:girar 80s linear infinite}
+  .pop{transform-box:fill-box;transform-origin:center;animation:pop .55s ease-out both}
+  .trazo{stroke-dasharray:30;stroke-dashoffset:30;animation:dibujar .7s ease-out .55s forwards}
+  .anillo{position:absolute;inset:0;border:1.5px solid var(--naranja);border-radius:50%;opacity:0;
+          animation:latir 2.4s ease-out infinite backwards}
+  .anillo.dos{animation-delay:1.2s}
+  @keyframes girar{to{transform:rotate(360deg)}}
+  @keyframes pop{0%{transform:scale(.4)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+  @keyframes dibujar{to{stroke-dashoffset:0}}
+  @keyframes latir{0%{transform:scale(.7);opacity:.8}100%{transform:scale(1.4);opacity:0}}
+  @media (prefers-reduced-motion:reduce){
+    .rosa,.giro,.pop,.trazo,.anillo{animation:none}
+    .trazo{stroke-dashoffset:0}
+    .anillo{display:none}
+  }
+</style>
+</head>
+<body>
+<main class="pagina">
+  <header class="cab">
+    <div class="logo">{% tn_logo 28 %}<span>TRUENOTIONS</span></div>
+    <span class="cert">Certificado de autenticidad</span>
+  </header>
+
+{% if estado == "autentica" %}
+  <section class="hero{% if not foto_url %} sin-foto{% endif %}">
+    {% tn_marca_agua %}
+    {% if foto_url %}<img src="{{ foto_url }}" alt="{{ nombre }}, frente" width="230">{% endif %}
+    {% if foto_url %}{% tn_sello 92 "autentica" %}{% else %}{% tn_sello 120 "autentica" %}{% endif %}
+  </section>
+
+  {% if edicion %}<p class="edicion">Edición limitada · {{ edicion.n }} de {{ edicion.de }}</p>
+  {% elif edicion_raw %}<p class="edicion">Edición · {{ edicion_raw }}</p>{% endif %}
+  <h1{% if nombre_largo %} class="largo"{% endif %}>{{ nombre }}</h1>
+  {% if tipo %}<p class="tipo">{{ tipo }}</p>{% endif %}
+
+  <div class="aut"><b>Prenda auténtica</b><span>Verificada por chip</span></div>
+
+  <div class="chip">
+    <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#111111" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false">
+      <rect x="1" y="1" width="28" height="28" rx="8"/>
+      <path d="M10 11.5 Q12.5 15 10 18.5 M14 8.5 Q18.5 15 14 21.5 M18 5.5 Q24.5 15 18 24.5"/>
+    </svg>
+    <div><small>Verificada por chip</small><strong>{{ uid_oculto }}</strong></div>
+  </div>
+
+  <dl>
+    {% if prenda %}<div class="fila"><dt>Código</dt><dd>{{ prenda.codigo }}</dd></div>{% endif %}
+    <div class="fila"><dt>Certificada el</dt><dd>{{ fecha_cert|date:"j \d\e F \d\e Y" }}</dd></div>
+    <div class="fila"><dt>Verificación n.º</dt><dd>{{ verificacion }}</dd></div>
+    {% if prenda and prenda.talla %}<div class="fila"><dt>Talla</dt><dd>{{ prenda.talla }}</dd></div>{% endif %}
+    {% if prenda and prenda.color %}<div class="fila"><dt>Color</dt><dd>{{ prenda.color }}</dd></div>{% endif %}
+  </dl>
+
+  <p class="pie">Enlace de un solo uso, válido por {{ minutos }} minuto{{ minutos|pluralize }} en este móvil.</p>
+
+{% else %}
+  <section class="hero estado">
+    {% tn_marca_agua %}
+    {% tn_sello 110 estado %}
+  </section>
+
+  {% if estado == "usado" %}
+    <h1 class="estado">Enlace ya utilizado</h1>
+    <p class="lead">Este enlace ya se usó en una lectura anterior, así que no mostramos nada de la prenda. Si te lo han enviado por mensaje o es una copia, no puedes fiarte de él.</p>
+    <p class="nota">Acerca tu móvil a la etiqueta de la prenda para verificarla de nuevo.</p>
+  {% elif estado == "caducado" %}
+    <h1 class="estado">Enlace caducado</h1>
+    <p class="lead">Este certificado ya no está disponible: pasaron más de {{ minutos }} minuto{{ minutos|pluralize }}, se abrió desde otro dispositivo o el enlace es una copia.</p>
+    <p class="nota">Acerca tu móvil a la etiqueta de la prenda para verificarla de nuevo.</p>
+  {% elif estado == "baja" %}
+    <h1 class="estado">Certificado dado de baja</h1>
+    <p class="lead">El chip de esta etiqueta fue desactivado y ya no certifica ninguna prenda.</p>
+    <p class="nota">Acerca tu móvil a la etiqueta de la prenda para verificarla de nuevo. Si sigue dada de baja y la acabas de comprar, desconfía de ella.</p>
+  {% else %}
+    <h1 class="estado">No se pudo verificar</h1>
+    <p class="lead">La firma no es válida: este enlace no lo generó un chip auténtico de TrueNotions, o llegó incompleto.</p>
+    <p class="nota">Acerca tu móvil a la etiqueta de la prenda para verificarla de nuevo. Si vuelve a fallar, desconfía de la prenda.</p>
+  {% endif %}
+{% endif %}
+
+  {% if factory_keys %}<p class="nota prueba" role="note">Modo de pruebas: el servidor usa las claves de fábrica. No usar con prendas reales.</p>{% endif %}
+</main>
+</body>
+</html>

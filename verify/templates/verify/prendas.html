@@ -1,0 +1,50 @@
+{% extends "verify/base.html" %}
+{% block title %}Prendas · TrueNotions{% endblock %}
+{% block content %}
+<h1>Prendas</h1>
+<p class="muted">Crea aquí las prendas. Aparecen en el grabador como pendientes; al grabar cada pegatina queda vinculada a su prenda.</p>
+
+{% if messages %}{% for m in messages %}<div class="card" style="background:#e6f4ec;border-color:#bfe3cd">{{ m }}</div>{% endfor %}{% endif %}
+{% if modo != "propias" %}<div class="notice">El servidor no tiene TN_VERIFY_KEY: el grabador no podrá descargar estas prendas todavía.</div>{% endif %}
+
+<div class="card" style="padding:14px 20px">
+  <table>
+    <tr><td>Pendientes de grabar</td><td>{{ cuenta.pendiente }}</td></tr>
+    <tr><td>Grabadas</td><td>{{ cuenta.grabada }}</td></tr>
+    <tr><td>Anuladas</td><td>{{ cuenta.anulada }}</td></tr>
+  </table>
+</div>
+
+<h2>Nueva prenda o tanda</h2>
+<form method="post" class="card form">
+  {% csrf_token %}
+  {% for f in form %}
+    <label>{{ f.label }}{% if f.field.required %} *{% endif %}</label>
+    {{ f }}
+    {% if f.help_text %}<small class="muted">{{ f.help_text }}</small>{% endif %}
+    {% for e in f.errors %}<small style="color:var(--bad)">{{ e }}</small>{% endfor %}
+  {% endfor %}
+  <div class="row"><button class="btn" type="submit">Crear</button></div>
+</form>
+
+<h2>URL que llevará cada chip</h2>
+<div class="card">
+  <p class="muted" style="margin-bottom:8px">Es la misma para todas las prendas. El chip rellena los ceros en cada lectura y el servidor sabe qué prenda es por el chip.</p>
+  <div class="copy">https://{{ plantilla.uri_data }}</div>
+</div>
+
+<h2>Últimas prendas</h2>
+<div class="card" style="padding:6px 16px">
+  <table class="lista">
+    {% for p in lista %}
+    <tr>
+      <td><span class="mono">{{ p.codigo }}</span><br><b>{{ p.nombre }}</b>
+        <span class="muted">{{ p.talla }} {{ p.color }} {% if p.edicion %}· {{ p.edicion }}{% endif %}</span></td>
+      <td><span class="pill {{ p.estado }}">{{ p.get_estado_display }}</span>
+        {% if p.tag %}<br><span class="mono muted" style="font-size:.75rem">{{ p.tag.uid }}</span>{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td class="muted">Todavía no hay prendas.</td><td></td></tr>{% endfor %}
+  </table>
+</div>
+<div class="row"><a class="btn alt" href="/panel/verify/prenda/">Editar en el panel</a><a class="btn alt" href="{% url 'inicio' %}">Inicio</a></div>
+{% endblock %}

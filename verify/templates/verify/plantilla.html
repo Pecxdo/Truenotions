@@ -1,0 +1,25 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<h1>Calculadora de URL y offsets</h1>
+<p class="muted">Escribe la dirección de verificación (sin los parámetros). Te da el texto exacto para TagXplorer y los números de los offsets.</p>
+
+<form method="get" class="card">
+  <input type="text" name="base" value="{{ base }}" placeholder="midominio.com/v">
+  <div class="row"><button class="btn" type="submit">Calcular</button></div>
+</form>
+
+{% if p %}
+<div class="card">
+  <p><b>URI Data</b> (protocolo <b>https://</b>):</p>
+  <div class="copy">{{ p.uri_data }}</div>
+  <table style="margin-top:12px">
+    <tr><td>Length</td><td>{{ p.length }}</td></tr>
+    <tr><td>PICC Data Offset</td><td>{{ p.picc_offset }}</td></tr>
+    <tr><td>SDM MAC Input Offset</td><td>{{ p.mac_input_offset }}</td></tr>
+    <tr><td>SDM MAC Offset</td><td>{{ p.mac_offset }}</td></tr>
+  </table>
+</div>
+{% elif error %}<div class="notice">{{ error }}</div>{% endif %}
+
+<div class="row"><a class="btn alt" href="{% url 'inicio' %}">Volver</a></div>
+{% endblock %}

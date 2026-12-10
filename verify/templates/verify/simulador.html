@@ -1,0 +1,27 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<h1>Simulador de chip</h1>
+<p class="muted">Genera enlaces como los de un chip real (UID {{ uid }}) para probar el servidor sin hardware. Solo funciona con las claves de fábrica.</p>
+
+<div class="card">
+  <h2 style="margin-top:0">1. Lectura nueva</h2>
+  <p>Simula acercar el móvil a la prenda (lectura nº {{ counter }}). Debe salir <b>auténtica</b>.</p>
+  <a class="btn" href="{{ link }}">Abrir lectura nueva</a>
+</div>
+
+{% if old_link %}
+<div class="card">
+  <h2 style="margin-top:0">2. Enlace copiado</h2>
+  <p>Simula que alguien reutiliza un enlace anterior. Debe salir <b>enlace ya utilizado</b>.</p>
+  <a class="btn alt" href="{{ old_link }}">Abrir enlace antiguo</a>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">3. Enlace falsificado</h2>
+  <p>Simula una firma inventada. Debe salir <b>no se pudo verificar</b>.</p>
+  <a class="btn alt" href="{{ fake }}">Abrir enlace falso</a>
+</div>
+
+<div class="row"><a class="btn alt" href="{% url 'simulador' %}">Generar otra lectura</a><a class="btn alt" href="{% url 'inicio' %}">Volver</a></div>
+{% endblock %}

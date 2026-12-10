@@ -1,0 +1,41 @@
+{% extends "verify/base.html" %}
+{% block content %}
+<h1>Servidor de verificación</h1>
+<p class="muted">Funcionando. Aquí llegan las lecturas de los chips y se comprueba que sean auténticas.</p>
+
+{% if modo == "propias" %}
+  <div class="card" style="background:#e6f4ec;border-color:#bfe3cd">
+    <b style="color:#127a4b">✓ Claves propias de TrueNotions activas</b><br>
+    <span class="muted">Clave distinta por chip. Huella de control: <span class="mono"><b>{{ huella }}</b></span>
+    (debe coincidir con la del grabador).</span>
+  </div>
+{% elif factory_keys %}
+  <div class="notice">Modo de pruebas: usando las claves de fábrica (todo ceros).</div>
+{% endif %}
+
+<div class="card">
+  <table>
+    <tr><td>Chips registrados</td><td>{{ total_tags }}</td></tr>
+    <tr><td>Lecturas recibidas</td><td>{{ total_scans }}</td></tr>
+  </table>
+</div>
+
+<h2>Texto para el chip (TagXplorer)</h2>
+<div class="card">
+  <p>En <b>Mirroring Features → NTAG 424 DNA</b>, protocolo <b>https://</b>, pega en <b>URI Data</b>:</p>
+  <div class="copy">{{ plantilla.uri_data }}</div>
+  <table style="margin-top:12px">
+    <tr><td>Length</td><td>{{ plantilla.length }}</td></tr>
+    <tr><td>PICC Data Offset</td><td>{{ plantilla.picc_offset }}</td></tr>
+    <tr><td>SDM MAC Input Offset</td><td>{{ plantilla.mac_input_offset }}</td></tr>
+    <tr><td>SDM MAC Offset</td><td>{{ plantilla.mac_offset }}</td></tr>
+  </table>
+  <div class="row"><a class="btn alt" href="{% url 'plantilla' %}">Calcular para otra dirección</a></div>
+</div>
+
+<div class="row">
+  {% if simulator %}<a class="btn" href="{% url 'simulador' %}">Probar sin chip (simulador)</a>{% endif %}
+  <a class="btn" href="{% url 'prendas' %}">Prendas</a>
+  <a class="btn alt" href="/panel/">Panel</a>
+</div>
+{% endblock %}
