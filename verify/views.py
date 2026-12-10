@@ -99,8 +99,9 @@ def _verify_and_record(request, picc_hex, mac_hex, mac_param, simulado=False):
 CERT_SALT = "tn-cert"
 CERT_COOKIE = "tn_cert"
 
-def _uid_enmascarado(uid: str) -> str:
-    return f"{uid[:2]} •••••• {uid[-4:]}" if len(uid) >= 8 else "••••••"
+def _uid_en_pares(uid: str) -> str:
+    """04784 40ABD2390 -> '04 78 44 0A BD 23 90' (solo se muestra en el certificado auténtico)."""
+    return " ".join(uid[i:i + 2] for i in range(0, len(uid), 2))
 
 
 def _sin_cache(response):
@@ -139,7 +140,7 @@ def _pagina_certificado(request, scan, tag, token):
         "edicion": edicion,
         "edicion_raw": "" if edicion else edicion_raw,
         "vistas": vistas,
-        "uid_oculto": _uid_enmascarado(tag.uid),
+        "uid_pares": _uid_en_pares(tag.uid),
         "fecha_cert": (prenda.fecha_grabado if prenda and prenda.fecha_grabado else None)
                       or tag.fecha_grabado or scan.fecha,
         "verificacion": tag.lecturas_validas,

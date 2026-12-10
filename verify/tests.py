@@ -51,7 +51,7 @@ class FlowTests(TestCase):
         r = self.get(NXP_PICC, NXP_MAC)
         self.assertContains(r, "Enlace ya utilizado")
         self.assertNotContains(r, "04DE5F1EACC040")
-        self.assertNotContains(r, "04 •••••• C040")
+        self.assertNotContains(r, "04 DE 5F")
         tag = Tag.objects.get(uid="04DE5F1EACC040")
         self.assertEqual((tag.lecturas_validas, tag.intentos_sospechosos, tag.ultimo_contador), (1, 1, 61))
 
@@ -96,7 +96,9 @@ class FlowTests(TestCase):
         r = self.get(NXP_PICC, NXP_MAC)
         self.assertEqual(r.redirect_chain[0][1], 303)
         self.assertContains(r, "Prenda auténtica")
-        self.assertContains(r, "04 •••••• C040")
+        self.assertContains(r, "ID del chip")
+        self.assertContains(r, "04 DE 5F 1E AC C0 40")
+        self.assertContains(r, "Verificada por chip", count=1)
         self.assertContains(r, "Enlace de un solo uso, válido por 10 minutos en este móvil")
         # Recargar /c/ en el mismo dispositivo sigue funcionando mientras no caduque
         self.assertContains(self.client.get(r.redirect_chain[0][0]), "Prenda auténtica")
@@ -109,7 +111,7 @@ class FlowTests(TestCase):
         r2 = otro.get(url)
         self.assertContains(r2, "Enlace caducado")
         self.assertNotContains(r2, "04DE5F1EACC040")
-        self.assertNotContains(r2, "04 •••••• C040")
+        self.assertNotContains(r2, "04 DE 5F")
         self.assertNotContains(r2, "Prenda auténtica")
         # Cookie con otro valor tampoco vale
         otro.cookies["tn_cert"] = "x" * 32
@@ -137,7 +139,7 @@ class FlowTests(TestCase):
         r = self.get(NXP_PICC, NXP_MAC)
         self.assertContains(r, "dado de baja")
         self.assertContains(r, "Acerca tu móvil a la etiqueta")
-        for texto in ("04DE5F1EACC040", "Camiseta Secreta", "04 •••••• C040"):
+        for texto in ("04DE5F1EACC040", "Camiseta Secreta", "04 DE 5F", "ID del chip"):
             self.assertNotContains(r, texto)
         r = self.get(NXP_PICC, "0000000000000000")
         self.assertContains(r, "No se pudo verificar")
@@ -276,13 +278,13 @@ class PrendasTests(TestCase):
         keys = MAESTRA.claves_chip(bytes.fromhex("04112233445566"))
         e, c = sdm.simulate(keys[1], keys[2], bytes.fromhex("04112233445566"), 1)
         r = self.client.get(f"/v?e={e}&c={c}", follow=True)
-        for texto in ("Prenda auténtica", "Camiseta Ruta", "Invierno 26", "de 3", "TN-000001", "04 •••••• 5566"):
+        for texto in ("Prenda auténtica", "Camiseta Ruta", "Invierno 26", "de 3", "TN-000001", "04 11 22 33 44 55 66"):
             self.assertContains(r, texto)
         self.assertNotContains(r, "04112233445566")
         # Reabrir la misma URL /v (copiada) no muestra nada de la prenda
         r = self.client.get(f"/v?e={e}&c={c}")
         self.assertContains(r, "Enlace ya utilizado")
-        for texto in ("Camiseta Ruta", "TN-000001", "Invierno 26", "04112233445566", "5566"):
+        for texto in ("Camiseta Ruta", "TN-000001", "Invierno 26", "04112233445566", "04 11 22 33 44 55 66", "ID del chip"):
             self.assertNotContains(r, texto)
 
         # Restaurar el chip -> la prenda vuelve a pendiente y el chip deja de certificar
@@ -353,7 +355,7 @@ class DisenoCertificadoTests(TestCase):
     def test_datos_reales_en_la_pagina(self):
         r = self.abrir()
         for t in ("Edición limitada · 2 de 50", "Camiseta Ruta",
-                  "Camiseta premium", "Prenda auténtica", "Verificada por chip", "04 •••••• C040",
+                  "Camiseta premium", "Prenda auténtica", "Verificada por chip", "ID del chip", "04 DE 5F 1E AC C0 40",
                   "TN-000001", "Verificación n.º", "Talla", "Color", "Negro", 'alt="Camiseta Ruta, frente"',
                   "Inter+Tight", 'rel="icon"'):
             self.assertContains(r, t)
