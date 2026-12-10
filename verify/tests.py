@@ -497,6 +497,29 @@ class SubidaFotoTests(TestCase):
         a.refresh_from_db()
         self.assertEqual(a.foto.name, nombre)
 
+    def test_imagen_demasiado_grande_se_rechaza_sin_decodificarla(self):
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        Image.new("L", (5000, 3000), 0).save(buf, "PNG")           # 15 MP, pesa muy poco
+        self.assertLess(len(buf.getvalue()), 5 * 1024 * 1024)
+        grande = SimpleUploadedFile("g.png", buf.getvalue(), "image/png")
+        r = self.client.post("/prendas", {"nombre": "A", "cantidad": 1, "foto": grande})
+        self.assertContains(r, "demasiado grande")
+        self.assertEqual(Prenda.objects.count(), 0)
+
+    def test_comando_salta_las_fotos_demasiado_grandes(self):
+        from io import BytesIO
+        from django.core.management import call_command
+        from PIL import Image
+        buf = BytesIO()
+        Image.new("L", (5000, 3000), 0).save(buf, "PNG")
+        p = Prenda.objects.create(nombre="A", foto=SimpleUploadedFile("g.png", buf.getvalue(), "image/png"))
+        nombre = p.foto.name
+        call_command("optimizar_fotos")
+        p.refresh_from_db()
+        self.assertEqual(p.foto.name, nombre)                         # intacta
+
     def test_solo_administradores(self):
         p = Prenda.objects.create(nombre="A")
         self.client.logout()

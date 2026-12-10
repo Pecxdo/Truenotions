@@ -35,7 +35,6 @@ def main():
     django.setup()
     call_command("migrate", interactive=False, verbosity=1)
     call_command("collectstatic", interactive=False, verbosity=0)
-    call_command("optimizar_fotos")   # reduce las fotos ya subidas (no hace nada si ya están optimizadas)
 
     user, password = os.environ.get("ADMIN_USER"), os.environ.get("ADMIN_PASSWORD")
     if user and password:
