@@ -12,14 +12,14 @@ from django.core import signing
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotFound, HttpResponseRedirect, JsonResponse
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from . import emblema, sdm
-from .forms import TandaForm
+from .forms import FotoForm, TandaForm
 from .models import Prenda, Scan, Tag
 
 SIMULATED_UID = bytes.fromhex("04AABBCCDDEE01")
@@ -394,21 +394,49 @@ def api_liberar(request):
 @staff_member_required(login_url="/panel/login/")
 def prendas(request):
     """Página para crear prendas (una o una tanda numerada) y ver su estado."""
-    form = TandaForm(request.POST or None)
+    form = TandaForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         n = d["cantidad"]
+        foto, ruta_foto = d.get("foto"), ""
         with transaction.atomic():
             for i in range(1, n + 1):
-                Prenda.objects.create(
-                    nombre=d["nombre"], coleccion=d["coleccion"], talla=d["talla"], color=d["color"],
-                    descripcion=d["descripcion"], edicion=f"{i}/{n}" if n > 1 else d["edicion"])
+                prenda = Prenda(
+                    nombre=d["nombre"], tipo=d["tipo"], coleccion=d["coleccion"], talla=d["talla"],
+                    color=d["color"], descripcion=d["descripcion"], edicion=f"{i}/{n}" if n > 1 else d["edicion"])
+                if foto and not ruta_foto:
+                    prenda.foto.save(foto.name, foto, save=False)  # el archivo se guarda una sola vez
+                    ruta_foto = prenda.foto.name
+                elif ruta_foto:
+                    prenda.foto = ruta_foto
+                prenda.save()
         messages.success(request, f"{n} prenda(s) creada(s). Ya aparecen en el grabador.")
         return redirect("prendas")
     lista = Prenda.objects.select_related("tag").order_by("-id")[:200]
+    foto_form = FotoForm()
     cuenta = {e: Prenda.objects.filter(estado=e).count() for e in Prenda.Estado.values}
     return render(request, "verify/prendas.html", {
-        "form": form, "lista": lista, "cuenta": cuenta,
+        "form": form, "lista": lista, "cuenta": cuenta, "foto_form": foto_form,
         "plantilla": sdm.tag_template(f"{request.get_host()}{reverse('verificar')}"),
         "modo": settings.MODO_CLAVES,
     })
+
+
+@staff_member_required(login_url="/panel/login/")
+@require_POST
+def prenda_foto(request, pk):
+    """Añade o cambia la foto de una prenda (y, si se pide, la de todas las de su mismo nombre y colección)."""
+    prenda = get_object_or_404(Prenda, pk=pk)
+    form = FotoForm(request.POST, request.FILES)
+    if form.is_valid():
+        f = form.cleaned_data["foto"]
+        prenda.foto.save(f.name, f, save=False)
+        prenda.save()
+        otras = 0
+        if form.cleaned_data["todas"]:
+            otras = (Prenda.objects.filter(nombre=prenda.nombre, coleccion=prenda.coleccion)
+                     .exclude(pk=prenda.pk).update(foto=prenda.foto.name))
+        messages.success(request, f"Foto guardada en {prenda.codigo}" + (f" y en {otras} más." if otras else "."))
+    else:
+        messages.error(request, "No se pudo guardar la foto: " + " ".join(e for es in form.errors.values() for e in es))
+    return redirect("prendas")

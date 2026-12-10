@@ -4,7 +4,7 @@
 <h1>Prendas</h1>
 <p class="muted">Crea aquí las prendas. Aparecen en el grabador como pendientes; al grabar cada pegatina queda vinculada a su prenda.</p>
 
-{% if messages %}{% for m in messages %}<div class="card" style="background:#e6f4ec;border-color:#bfe3cd">{{ m }}</div>{% endfor %}{% endif %}
+{% if messages %}{% for m in messages %}<div class="card" {% if m.tags == "error" %}style="background:var(--bad-bg);border-color:#f0b8b2"{% else %}style="background:#e6f4ec;border-color:#bfe3cd"{% endif %}>{{ m }}</div>{% endfor %}{% endif %}
 {% if modo != "propias" %}<div class="notice">El servidor no tiene TN_VERIFY_KEY: el grabador no podrá descargar estas prendas todavía.</div>{% endif %}
 
 <div class="card" style="padding:14px 20px">
@@ -16,7 +16,7 @@
 </div>
 
 <h2>Nueva prenda o tanda</h2>
-<form method="post" class="card form">
+<form method="post" class="card form" enctype="multipart/form-data">
   {% csrf_token %}
   {% for f in form %}
     <label>{{ f.label }}{% if f.field.required %} *{% endif %}</label>
@@ -39,7 +39,16 @@
     {% for p in lista %}
     <tr>
       <td><span class="mono">{{ p.codigo }}</span><br><b>{{ p.nombre }}</b>
-        <span class="muted">{{ p.talla }} {{ p.color }} {% if p.edicion %}· {{ p.edicion }}{% endif %}</span></td>
+        <span class="muted">{{ p.talla }} {{ p.color }} {% if p.edicion %}· {{ p.edicion }}{% endif %}</span>
+        <details style="margin-top:6px">
+          <summary class="muted" style="cursor:pointer">{% if p.foto %}Foto subida · cambiar{% else %}Sin foto · subir{% endif %}</summary>
+          <form method="post" action="{% url 'prenda_foto' p.pk %}" enctype="multipart/form-data" class="form">
+            {% csrf_token %}
+            <input type="file" name="foto" accept="image/png,image/webp" required>
+            <label style="font-weight:400"><input type="checkbox" name="todas" style="width:auto"> {{ foto_form.todas.label }}</label>
+            <div class="row"><button class="btn alt" type="submit">Guardar foto</button></div>
+          </form>
+        </details></td>
       <td><span class="pill {{ p.estado }}">{{ p.get_estado_display }}</span>
         {% if p.tag %}<br><span class="mono muted" style="font-size:.75rem">{{ p.tag.uid }}</span>{% endif %}</td>
     </tr>

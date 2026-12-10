@@ -379,3 +379,58 @@ class DisenoCertificadoTests(TestCase):
         r = self.client.get("/favicon.svg")
         self.assertEqual(r["Content-Type"], "image/svg+xml")
         self.assertIn(b'xmlns="http://www.w3.org/2000/svg"', r.content)
+
+
+@override_settings(HTTPS_ONLY=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
+class SubidaFotoTests(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.media, True)
+        ov = override_settings(MEDIA_ROOT=self.media)
+        ov.enable()
+        self.addCleanup(ov.disable)
+        get_user_model().objects.create_superuser("admin", "", "Clave-Larga-123")
+        self.client.login(username="admin", password="Clave-Larga-123")
+
+    def png(self, nombre="f.png"):
+        return SimpleUploadedFile(nombre, PNG, "image/png")
+
+    def test_tanda_con_foto_compartida(self):
+        r = self.client.post("/prendas", {"nombre": "Camiseta Ruta", "tipo": "Camiseta premium", "cantidad": 3,
+                                          "foto": self.png()})
+        self.assertEqual(r.status_code, 302)
+        ps = list(Prenda.objects.all())
+        self.assertEqual(len(ps), 3)
+        self.assertTrue(all(p.foto and p.tipo == "Camiseta premium" for p in ps))
+        self.assertEqual(len({p.foto.name for p in ps}), 1)          # un solo archivo en disco
+
+    def test_rechaza_archivos_que_no_son_imagen(self):
+        falso = SimpleUploadedFile("x.png", b"<script>alert(1)</script>", "image/png")
+        r = self.client.post("/prendas", {"nombre": "A", "cantidad": 1, "foto": falso})
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "no es un PNG o WebP válido")
+        self.assertEqual(Prenda.objects.count(), 0)
+        svg = SimpleUploadedFile("x.svg", PNG, "image/svg+xml")
+        self.assertEqual(self.client.post("/prendas", {"nombre": "A", "cantidad": 1, "foto": svg}).status_code, 200)
+        self.assertEqual(Prenda.objects.count(), 0)
+
+    def test_foto_en_prenda_existente_y_en_todas(self):
+        for _ in range(3):
+            Prenda.objects.create(nombre="Camiseta Ruta", coleccion="I26")
+        Prenda.objects.create(nombre="Otra")
+        a, _, _, otra = Prenda.objects.all()
+        r = self.client.post(f"/prendas/{a.pk}/foto", {"foto": self.png(), "todas": "on"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(Prenda.objects.exclude(foto="").count(), 3)
+        self.assertEqual(Prenda.objects.get(pk=otra.pk).foto.name, "")
+        self.assertContains(self.client.get("/prendas"), "Foto subida")
+        r = self.client.post(f"/prendas/{otra.pk}/foto", {"foto": SimpleUploadedFile("x.png", b"nada")}, follow=True)
+        self.assertContains(r, "No se pudo guardar la foto")
+
+    def test_solo_administradores(self):
+        p = Prenda.objects.create(nombre="A")
+        self.client.logout()
+        r = self.client.post(f"/prendas/{p.pk}/foto", {"foto": self.png()})
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("login", r["Location"])
+        self.assertEqual(Prenda.objects.get(pk=p.pk).foto.name, "")

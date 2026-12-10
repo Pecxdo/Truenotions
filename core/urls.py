@@ -23,5 +23,6 @@ urlpatterns = [
     path("api/vincular", views.api_vincular, name="api_vincular"),
     path("api/liberar", views.api_liberar, name="api_liberar"),
     path("prendas", views.prendas, name="prendas"),
+    path("prendas/<int:pk>/foto", views.prenda_foto, name="prenda_foto"),
     path("panel/", admin.site.urls),
 ]
