@@ -8,7 +8,8 @@
 <meta name="theme-color" content="#FFFFFF">
 <title>{% if estado == "autentica" %}Prenda auténtica{% elif estado == "usado" %}Enlace ya utilizado{% elif estado == "caducado" %}Enlace caducado{% elif estado == "baja" %}Certificado dado de baja{% else %}No se pudo verificar{% endif %} · TrueNotions</title>
 <link rel="icon" href="{% url 'favicon' %}" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
+{% if vistas %}<link rel="preload" as="image" href="{{ vistas.0.url }}" fetchpriority="high">
+{% endif %}<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap">
 <style>
@@ -30,7 +31,12 @@
   /* Hero: marca de agua + prenda + sello */
   .hero{position:relative;height:340px;margin-top:14px;display:flex;align-items:center;justify-content:center}
   .hero .marca{position:absolute;left:50%;top:50%;width:min(330px,100vw);height:auto;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}
-  .hero img{position:relative;width:230px;max-width:72%;max-height:310px;object-fit:contain}
+  .hero img{position:relative;display:none;width:230px;max-width:72%;max-height:310px;object-fit:contain}
+  .hero img.activa{display:block}
+  .vistas{display:flex;justify-content:center;flex-wrap:wrap;gap:0 8px;margin-top:4px}
+  .vistas button{appearance:none;background:none;border:0;border-bottom:2px solid transparent;padding:10px 8px;min-height:44px;
+                 font:600 13px/1 "Inter Tight",system-ui,sans-serif;color:var(--suave);cursor:pointer}
+  .vistas button[aria-pressed="true"]{color:var(--tinta);border-bottom-color:var(--naranja)}
   .hero .sello{position:absolute;right:12px;bottom:0}
   .hero.sin-foto .sello,.hero.estado .sello{position:relative;right:auto;bottom:auto}
   .hero.estado{height:270px}
@@ -92,11 +98,27 @@
   </header>
 
 {% if estado == "autentica" %}
-  <section class="hero{% if not foto_url %} sin-foto{% endif %}">
+  <section class="hero{% if not vistas %} sin-foto{% endif %}">
     {% tn_marca_agua %}
-    {% if foto_url %}<img src="{{ foto_url }}" alt="{{ nombre }}, frente" width="230">{% endif %}
-    {% if foto_url %}{% tn_sello 92 "autentica" %}{% else %}{% tn_sello 120 "autentica" %}{% endif %}
+    {% for v in vistas %}{% if forloop.first %}<img class="activa" id="v-{{ v.slug }}" src="{{ v.url }}" alt="{{ v.alt }}" width="230" fetchpriority="high" decoding="async">{% else %}<img id="v-{{ v.slug }}" data-src="{{ v.url }}" alt="{{ v.alt }}" width="230" decoding="async">{% endif %}{% endfor %}
+    {% if vistas %}{% tn_sello 92 "autentica" %}{% else %}{% tn_sello 120 "autentica" %}{% endif %}
   </section>
+  {% if vistas|length > 1 %}
+  <div class="vistas" role="group" aria-label="Vistas de la prenda">
+    {% for v in vistas %}<button type="button" data-vista="v-{{ v.slug }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}">{{ v.nombre }}</button>{% endfor %}
+  </div>
+  <script>
+  (function(){
+    var imgs=[].slice.call(document.querySelectorAll('.hero img')), btns=[].slice.call(document.querySelectorAll('.vistas button'));
+    function cargar(i){ if(!i.getAttribute('src') && i.dataset.src){ i.src=i.dataset.src; } }
+    btns.forEach(function(b){ b.addEventListener('click',function(){
+      imgs.forEach(function(i){ var on=i.id===b.dataset.vista; if(on){cargar(i);} i.classList.toggle('activa',on); });
+      btns.forEach(function(x){ x.setAttribute('aria-pressed', x===b?'true':'false'); });
+    });});
+    window.addEventListener('load',function(){ imgs.forEach(cargar); });  /* las demás vistas se descargan cuando acaba de cargar la página */
+  })();
+  </script>
+  {% endif %}
 
   {% if edicion %}<p class="edicion">Edición limitada · {{ edicion.n }} de {{ edicion.de }}</p>
   {% elif edicion_raw %}<p class="edicion">Edición · {{ edicion_raw }}</p>{% endif %}

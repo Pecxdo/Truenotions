@@ -2,6 +2,16 @@ from django.core.validators import FileExtensionValidator
 from django.db import models
 
 
+# (slug en la URL, campo del modelo, nombre que ve el cliente)
+VISTAS = (
+    ("frente", "foto", "Frente"),
+    ("espalda", "foto_espalda", "Espalda"),
+    ("manga-d", "foto_manga_d", "Manga derecha"),
+    ("manga-i", "foto_manga_i", "Manga izquierda"),
+)
+CAMPOS_FOTO = [campo for _, campo, _ in VISTAS]
+
+
 class Tag(models.Model):
     """Un chip físico, identificado por su UID (se registra la primera vez que se lee)."""
 
@@ -73,6 +83,12 @@ class Prenda(models.Model):
     foto = models.FileField("Foto frontal", upload_to="fotos/", blank=True,
                             validators=[FileExtensionValidator(["png", "webp"])],
                             help_text="PNG o WebP con fondo transparente; solo la ve quien abre el certificado")
+    foto_espalda = models.FileField("Foto de espalda (Back)", upload_to="fotos/", blank=True,
+                                    validators=[FileExtensionValidator(["png", "webp"])])
+    foto_manga_d = models.FileField("Foto manga derecha (Sleeve R)", upload_to="fotos/", blank=True,
+                                    validators=[FileExtensionValidator(["png", "webp"])])
+    foto_manga_i = models.FileField("Foto manga izquierda (Sleeve L)", upload_to="fotos/", blank=True,
+                                    validators=[FileExtensionValidator(["png", "webp"])])
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.PENDIENTE)
     tag = models.OneToOneField(Tag, null=True, blank=True, on_delete=models.SET_NULL,
                                related_name="prenda", verbose_name="Chip")
@@ -90,6 +106,10 @@ class Prenda(models.Model):
 
     def __str__(self):
         return f"{self.codigo} · {self.nombre}"
+
+    def vistas(self):
+        """Las vistas que tienen foto: [(slug, campo, nombre)]."""
+        return [(slug, campo, nombre) for slug, campo, nombre in VISTAS if getattr(self, campo)]
 
     def a_dict(self):
         return {"codigo": self.codigo, "nombre": self.nombre, "coleccion": self.coleccion,

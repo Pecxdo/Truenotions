@@ -41,12 +41,13 @@
       <td><span class="mono">{{ p.codigo }}</span><br><b>{{ p.nombre }}</b>
         <span class="muted">{{ p.talla }} {{ p.color }} {% if p.edicion %}· {{ p.edicion }}{% endif %}</span>
         <details style="margin-top:6px">
-          <summary class="muted" style="cursor:pointer">{% if p.foto %}Foto subida · cambiar{% else %}Sin foto · subir{% endif %}</summary>
+          <summary class="muted" style="cursor:pointer">{% with n=p.vistas|length %}{% if n %}Fotos: {{ n }} de 4 · cambiar{% else %}Sin fotos · subir{% endif %}{% endwith %}</summary>
           <form method="post" action="{% url 'prenda_foto' p.pk %}" enctype="multipart/form-data" class="form">
             {% csrf_token %}
-            <input type="file" name="foto" accept="image/png,image/webp" required>
+            {% for f in foto_form %}{% if f.name != "todas" %}<label style="font-weight:400">{{ f.label }}</label>
+            <input type="file" name="{{ f.name }}" accept="image/png,image/webp">{% endif %}{% endfor %}
             <label style="font-weight:400"><input type="checkbox" name="todas" style="width:auto"> {{ foto_form.todas.label }}</label>
-            <div class="row"><button class="btn alt" type="submit">Guardar foto</button></div>
+            <div class="row"><button class="btn alt" type="submit">Guardar fotos</button></div>
           </form>
         </details></td>
       <td><span class="pill {{ p.estado }}">{{ p.get_estado_display }}</span>

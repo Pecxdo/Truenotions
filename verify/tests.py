@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from unittest import mock
 
@@ -364,16 +365,41 @@ class DisenoCertificadoTests(TestCase):
         self.assertContains(r, "Invierno 26")
         self.assertNotContains(r, "<img")
         self.assertContains(r, "sin-foto")
+        self.assertEqual(r.context["vistas"], [])
 
     def test_foto_solo_con_certificado_vigente(self):
         r = self.abrir()
-        url = r.context["foto_url"]
+        url = r.context["vistas"][0]["url"]
         f = self.client.get(url)
-        self.assertEqual((f.status_code, f["Content-Type"], f["Cache-Control"]), (200, "image/png", "no-store"))
+        self.assertEqual((f.status_code, f["Content-Type"], f["Cache-Control"]),
+                         (200, "image/png", "private, max-age=600"))
         self.assertEqual(b"".join(f.streaming_content), PNG)
         from django.test import Client
         self.assertEqual(Client().get(url).status_code, 404)          # otro dispositivo
-        self.assertEqual(self.client.get("/c/mal/foto").status_code, 404)
+        self.assertEqual(self.client.get("/c/mal/foto/frente").status_code, 404)
+        self.assertEqual(self.client.get(url.rsplit("/", 1)[0] + "/inventada").status_code, 404)
+
+    def test_cuatro_vistas_con_selector(self):
+        Prenda.objects.filter(pk=self.prenda.pk).update(foto_espalda="fotos/e.png", foto_manga_d="fotos/d.png",
+                                                        foto_manga_i="fotos/i.png")
+        os.makedirs(f"{self.media}/fotos", exist_ok=True)
+        for n in ("e", "d", "i"):
+            with open(f"{self.media}/fotos/{n}.png", "wb") as fh:
+                fh.write(PNG)
+        r = self.abrir()
+        self.assertEqual([v["slug"] for v in r.context["vistas"]], ["frente", "espalda", "manga-d", "manga-i"])
+        for t in ("Frente", "Espalda", "Manga derecha", "Manga izquierda", 'role="group"',
+                  'alt="Camiseta Ruta, manga izquierda"', 'aria-pressed="true"'):
+            self.assertContains(r, t)
+        # solo la primera se pide de entrada; las demás esperan a data-src
+        self.assertEqual(r.content.decode().count('data-src="'), 3)
+        for v in r.context["vistas"]:
+            self.assertEqual(self.client.get(v["url"]).status_code, 200)
+
+    def test_una_sola_vista_sin_selector(self):
+        r = self.abrir()
+        self.assertEqual(len(r.context["vistas"]), 1)
+        self.assertNotContains(r, 'class="vistas"')
 
     def test_favicon(self):
         r = self.client.get("/favicon.svg")
@@ -392,8 +418,12 @@ class SubidaFotoTests(TestCase):
         get_user_model().objects.create_superuser("admin", "", "Clave-Larga-123")
         self.client.login(username="admin", password="Clave-Larga-123")
 
-    def png(self, nombre="f.png"):
-        return SimpleUploadedFile(nombre, PNG, "image/png")
+    def png(self, nombre="f.png", lado=2400):
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        Image.new("RGBA", (lado, int(lado * 1.2)), (20, 20, 20, 0)).save(buf, "PNG")
+        return SimpleUploadedFile(nombre, buf.getvalue(), "image/png")
 
     def test_tanda_con_foto_compartida(self):
         r = self.client.post("/prendas", {"nombre": "Camiseta Ruta", "tipo": "Camiseta premium", "cantidad": 3,
@@ -403,6 +433,26 @@ class SubidaFotoTests(TestCase):
         self.assertEqual(len(ps), 3)
         self.assertTrue(all(p.foto and p.tipo == "Camiseta premium" for p in ps))
         self.assertEqual(len({p.foto.name for p in ps}), 1)          # un solo archivo en disco
+        from PIL import Image
+        with Image.open(ps[0].foto.path) as im:                       # reducida y convertida a WebP
+            self.assertEqual((im.format, max(im.size) <= 1100, im.width <= 900), ("WEBP", True, True))
+        self.assertTrue(ps[0].foto.name.endswith(".webp"))
+
+    def test_subir_las_cuatro_vistas_y_actualizar_solo_una(self):
+        r = self.client.post("/prendas", {"nombre": "Camiseta Ruta", "cantidad": 2, "foto": self.png("a.png"),
+                                          "foto_espalda": self.png("b.png"), "foto_manga_d": self.png("c.png"),
+                                          "foto_manga_i": self.png("d.png")})
+        self.assertEqual(r.status_code, 302)
+        a, b = Prenda.objects.all()
+        self.assertEqual(len(a.vistas()), 4)
+        self.assertEqual((a.foto_espalda.name, a.foto_manga_i.name), (b.foto_espalda.name, b.foto_manga_i.name))
+        antes = a.foto.name
+        self.client.post(f"/prendas/{a.pk}/foto", {"foto_espalda": self.png("nueva.png"), "todas": "on"})
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual((a.foto.name, a.foto_espalda.name), (antes, b.foto_espalda.name))
+        self.assertIn("nueva", a.foto_espalda.name)
+        r = self.client.post(f"/prendas/{a.pk}/foto", {}, follow=True)
+        self.assertContains(r, "Elige al menos una foto")
 
     def test_rechaza_archivos_que_no_son_imagen(self):
         falso = SimpleUploadedFile("x.png", b"<script>alert(1)</script>", "image/png")
@@ -423,9 +473,29 @@ class SubidaFotoTests(TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertEqual(Prenda.objects.exclude(foto="").count(), 3)
         self.assertEqual(Prenda.objects.get(pk=otra.pk).foto.name, "")
-        self.assertContains(self.client.get("/prendas"), "Foto subida")
+        self.assertContains(self.client.get("/prendas"), "Fotos: 1 de 4")
         r = self.client.post(f"/prendas/{otra.pk}/foto", {"foto": SimpleUploadedFile("x.png", b"nada")}, follow=True)
-        self.assertContains(r, "No se pudo guardar la foto")
+        self.assertContains(r, "No se pudieron guardar las fotos")
+
+    def test_comando_optimiza_fotos_antiguas(self):
+        from django.core.management import call_command
+        from PIL import Image
+        grande = self.png("grande.png", 3000)
+        a = Prenda.objects.create(nombre="A", foto=grande)
+        Prenda.objects.create(nombre="B", foto=a.foto.name)           # comparte archivo
+        ruta_vieja = a.foto.path
+        call_command("optimizar_fotos")
+        a.refresh_from_db()
+        self.assertTrue(a.foto.name.endswith(".webp"))
+        self.assertEqual(Prenda.objects.filter(foto=a.foto.name).count(), 2)
+        import os
+        self.assertFalse(os.path.exists(ruta_vieja))
+        with Image.open(a.foto.path) as im:
+            self.assertLessEqual(im.width, 900)
+        nombre = a.foto.name
+        call_command("optimizar_fotos")                               # repetirlo no cambia nada
+        a.refresh_from_db()
+        self.assertEqual(a.foto.name, nombre)
 
     def test_solo_administradores(self):
         p = Prenda.objects.create(nombre="A")

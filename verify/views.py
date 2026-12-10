@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 
 from . import emblema, sdm
 from .forms import FotoForm, TandaForm
-from .models import Prenda, Scan, Tag
+from .models import CAMPOS_FOTO, VISTAS, Prenda, Scan, Tag
 
 SIMULATED_UID = bytes.fromhex("04AABBCCDDEE01")
 
@@ -126,6 +126,9 @@ def _pagina_certificado(request, scan, tag, token):
     if m:
         edicion = {"n": m.group(1), "de": m.group(2)}
     nombre = prenda.nombre if prenda else tag.nombre
+    vistas = [{"slug": slug, "nombre": etiqueta, "url": reverse("certificado_foto", args=[token, slug]),
+               "alt": f"{nombre}, {etiqueta.lower()}"}
+              for slug, _, etiqueta in (prenda.vistas() if prenda else [])]
     return _sin_cache(render(request, "verify/resultado.html", {
         "estado": "autentica",
         "prenda": prenda,
@@ -135,7 +138,7 @@ def _pagina_certificado(request, scan, tag, token):
         "tipo": (prenda.tipo or prenda.coleccion) if prenda else "",
         "edicion": edicion,
         "edicion_raw": "" if edicion else edicion_raw,
-        "foto_url": reverse("certificado_foto", args=[token]) if prenda and prenda.foto else "",
+        "vistas": vistas,
         "uid_oculto": _uid_enmascarado(tag.uid),
         "fecha_cert": (prenda.fecha_grabado if prenda and prenda.fecha_grabado else None)
                       or tag.fecha_grabado or scan.fecha,
@@ -197,18 +200,24 @@ def certificado(request, token):
     return _pagina_certificado(request, *valido, token)
 
 
-def certificado_foto(request, token):
-    """La foto de la prenda solo se entrega con un certificado vigente (mismas reglas que /c/)."""
-    valido = _certificado_valido(request, token)
+def certificado_foto(request, token, vista):
+    """Las fotos de la prenda solo se entregan con un certificado vigente (mismas reglas que /c/)."""
+    campo = {slug: campo for slug, campo, _ in VISTAS}.get(vista)
+    valido = _certificado_valido(request, token) if campo else None
     prenda = Prenda.objects.filter(tag=valido[1]).first() if valido else None
-    if not prenda or not prenda.foto:
+    archivo = getattr(prenda, campo) if prenda else None
+    if not archivo:
         raise Http404
     try:
-        f = prenda.foto.open("rb")
+        f = archivo.open("rb")
     except OSError:
         raise Http404
-    tipo = mimetypes.guess_type(prenda.foto.name)[0] or "application/octet-stream"
-    return _sin_cache(FileResponse(f, content_type=tipo))
+    tipo = mimetypes.guess_type(archivo.name)[0] or "application/octet-stream"
+    # Caché solo privada (del navegador) y mientras dura el enlace: la foto no se pide dos veces al recargar
+    r = FileResponse(f, content_type=tipo)
+    r["Cache-Control"] = f"private, max-age={settings.CERT_MINUTOS * 60}"
+    r["Referrer-Policy"] = "no-referrer"
+    return r
 
 
 def favicon(request):
@@ -398,17 +407,19 @@ def prendas(request):
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
         n = d["cantidad"]
-        foto, ruta_foto = d.get("foto"), ""
+        rutas = {}   # campo -> ruta ya guardada: cada archivo se guarda una sola vez para toda la tanda
         with transaction.atomic():
             for i in range(1, n + 1):
                 prenda = Prenda(
                     nombre=d["nombre"], tipo=d["tipo"], coleccion=d["coleccion"], talla=d["talla"],
                     color=d["color"], descripcion=d["descripcion"], edicion=f"{i}/{n}" if n > 1 else d["edicion"])
-                if foto and not ruta_foto:
-                    prenda.foto.save(foto.name, foto, save=False)  # el archivo se guarda una sola vez
-                    ruta_foto = prenda.foto.name
-                elif ruta_foto:
-                    prenda.foto = ruta_foto
+                for campo in CAMPOS_FOTO:
+                    archivo = d.get(campo)
+                    if archivo and campo not in rutas:
+                        getattr(prenda, campo).save(archivo.name, archivo, save=False)
+                        rutas[campo] = getattr(prenda, campo).name
+                    elif campo in rutas:
+                        setattr(prenda, campo, rutas[campo])
                 prenda.save()
         messages.success(request, f"{n} prenda(s) creada(s). Ya aparecen en el grabador.")
         return redirect("prendas")
@@ -429,14 +440,16 @@ def prenda_foto(request, pk):
     prenda = get_object_or_404(Prenda, pk=pk)
     form = FotoForm(request.POST, request.FILES)
     if form.is_valid():
-        f = form.cleaned_data["foto"]
-        prenda.foto.save(f.name, f, save=False)
+        subidas = {c: form.cleaned_data[c] for c in CAMPOS_FOTO if form.cleaned_data.get(c)}
+        for campo, archivo in subidas.items():
+            getattr(prenda, campo).save(archivo.name, archivo, save=False)
         prenda.save()
         otras = 0
         if form.cleaned_data["todas"]:
-            otras = (Prenda.objects.filter(nombre=prenda.nombre, coleccion=prenda.coleccion)
-                     .exclude(pk=prenda.pk).update(foto=prenda.foto.name))
-        messages.success(request, f"Foto guardada en {prenda.codigo}" + (f" y en {otras} más." if otras else "."))
+            mismas = Prenda.objects.filter(nombre=prenda.nombre, coleccion=prenda.coleccion).exclude(pk=prenda.pk)
+            otras = mismas.update(**{c: getattr(prenda, c).name for c in subidas})
+        messages.success(request, f"{len(subidas)} foto(s) guardada(s) en {prenda.codigo}"
+                                  + (f" y en {otras} prenda(s) más." if otras else "."))
     else:
-        messages.error(request, "No se pudo guardar la foto: " + " ".join(e for es in form.errors.values() for e in es))
+        messages.error(request, "No se pudieron guardar las fotos: " + " ".join(e for es in form.errors.values() for e in es))
     return redirect("prendas")
