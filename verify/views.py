@@ -3,6 +3,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 import hmac
+import ipaddress
 import json
 import mimetypes
 import re
@@ -25,9 +26,28 @@ from .models import CAMPOS_FOTO, VISTAS, Prenda, Scan, Tag
 SIMULATED_UID = bytes.fromhex("04AABBCCDDEE01")
 
 
+# Cabeceras de las que se puede sacar la IP del cliente, por orden de preferencia
+_ORIGENES_IP = (
+    ("CF-Connecting-IP", "HTTP_CF_CONNECTING_IP"),
+    ("X-Real-IP", "HTTP_X_REAL_IP"),
+    ("X-Forwarded-For", "HTTP_X_FORWARDED_FOR"),
+    ("REMOTE_ADDR", "REMOTE_ADDR"),
+)
+
+
 def _client_ip(request):
-    fwd = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    return (fwd.split(",")[0].strip() or request.META.get("REMOTE_ADDR")) or None
+    """(ip, origen): usa CF-Connecting-IP o X-Real-IP si llegan, antes que X-Forwarded-For.
+
+    Ojo: cualquier cliente puede enviar esas cabeceras; solo son fiables si el proxy las pisa.
+    El origen se guarda en el detalle de la lectura para poder comprobar qué envía el proxy.
+    """
+    for nombre, clave in _ORIGENES_IP:
+        valor = request.META.get(clave, "").split(",")[0].strip()
+        try:
+            return str(ipaddress.ip_address(valor)), nombre
+        except ValueError:
+            continue
+    return None, "ninguno"
 
 
 def _url_mac_inputs(request, mac_param):
@@ -54,13 +74,16 @@ def _verify_and_record(request, picc_hex, mac_hex, mac_param, simulado=False):
         settings.SDM_META_READ_KEY, settings.SDM_FILE_READ_KEY,
         url_mac_inputs=_url_mac_inputs(request, mac_param),
     )
-    scan = Scan(ip=_client_ip(request), simulado=simulado,
-                user_agent=request.META.get("HTTP_USER_AGENT", "")[:255])
+    ip, origen_ip = _client_ip(request)
+    scan = Scan(ip=ip, simulado=simulado, user_agent=request.META.get("HTTP_USER_AGENT", "")[:255])
     tag = None
+
+    def con_origen(detalle):
+        return f"{detalle} · IP vía {origen_ip}"[:255]
 
     if not result.valid:
         scan.resultado = Scan.Resultado.FALSO if result.picc else Scan.Resultado.ERROR
-        scan.detalle = result.error[:255]
+        scan.detalle = con_origen(result.error[:200])
         if result.picc and result.picc.uid:
             tag = Tag.objects.filter(uid=result.picc.uid_hex).first()
             if tag:
@@ -79,14 +102,16 @@ def _verify_and_record(request, picc_hex, mac_hex, mac_param, simulado=False):
         tag, _ = Tag.objects.select_for_update().get_or_create(uid=uid)
         if not tag.activo:
             scan.resultado = Scan.Resultado.INACTIVO
-            scan.detalle = "El chip está dado de baja en el panel"
+            scan.detalle = con_origen("El chip está dado de baja en el panel")
         elif counter <= tag.ultimo_contador:
             scan.resultado = Scan.Resultado.REPETIDO
-            scan.detalle = f"Contador {counter} ≤ último aceptado {tag.ultimo_contador}"
+            scan.detalle = con_origen(f"Contador {counter} ≤ último aceptado {tag.ultimo_contador}")
             tag.intentos_sospechosos += 1
         else:
             scan.resultado = Scan.Resultado.AUTENTICO
-            scan.detalle = f"Firma válida (entrada MAC: {result.mac_mode})"
+            firma = {"vacio": "Firma CMAC válida (UID + contador)",
+                     "url": "Firma CMAC válida (UID + contador + URL)"}.get(result.mac_mode, "Firma CMAC válida")
+            scan.detalle = con_origen(firma)
             tag.ultimo_contador = counter
             tag.lecturas_validas += 1
             tag.ultima_lectura = timezone.now()

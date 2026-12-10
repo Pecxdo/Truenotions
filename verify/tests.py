@@ -79,6 +79,44 @@ class FlowTests(TestCase):
         r = self.client.get(f"/v?e={NXP_PICC}&c={NXP_MAC}&format=json")
         self.assertEqual((r.json()["resultado"], r.json()["autentico"]), ("repetido", False))
 
+    def detalle_json(self, **cabeceras):
+        r = self.client.get(f"/v?e={NXP_PICC}&c={NXP_MAC}&format=json", **cabeceras)
+        return r.json()["detalle"], Scan.objects.latest("id").ip
+
+    def test_detalle_modo_vacio_y_origen_de_la_ip(self):
+        detalle, ip = self.detalle_json()
+        self.assertEqual(detalle, "Firma CMAC válida (UID + contador) · IP vía REMOTE_ADDR")
+        self.assertEqual(ip, "127.0.0.1")
+
+    def test_detalle_modo_url(self):
+        uid = bytes.fromhex("04112233445566")
+        p, _ = sdm.simulate(ZERO, ZERO, uid, 3)
+        picc = sdm.decrypt_picc_data(ZERO, bytes.fromhex(p))
+        mac = sdm.compute_sdm_mac(ZERO, picc, f"testserver/v?e={p}&c=".encode()).hex().upper()
+        self.client.get(f"/v?e={p}&c={mac}")
+        self.assertEqual(Scan.objects.latest("id").detalle, "Firma CMAC válida (UID + contador + URL) · IP vía REMOTE_ADDR")
+
+    def test_prioridad_de_cabeceras_de_ip(self):
+        todas = {"HTTP_X_FORWARDED_FOR": "1.1.1.1, 9.9.9.9", "HTTP_X_REAL_IP": "2.2.2.2",
+                 "HTTP_CF_CONNECTING_IP": "3.3.3.3"}
+        self.assertEqual(self.detalle_json(**todas)[1], "3.3.3.3")
+        Tag.objects.update(ultimo_contador=0)
+        d, ip = self.detalle_json(HTTP_X_FORWARDED_FOR="1.1.1.1", HTTP_X_REAL_IP="2.2.2.2")
+        self.assertEqual((ip, d.endswith("IP vía X-Real-IP")), ("2.2.2.2", True))
+        Tag.objects.update(ultimo_contador=0)
+        d, ip = self.detalle_json(HTTP_X_FORWARDED_FOR="1.1.1.1, 9.9.9.9")
+        self.assertEqual((ip, d.endswith("IP vía X-Forwarded-For")), ("1.1.1.1", True))
+        # Una cabecera con basura no sirve como IP: se pasa a la siguiente
+        Tag.objects.update(ultimo_contador=0)
+        d, ip = self.detalle_json(HTTP_X_REAL_IP="no-es-una-ip", HTTP_X_FORWARDED_FOR="1.1.1.1")
+        self.assertEqual((ip, d.endswith("IP vía X-Forwarded-For")), ("1.1.1.1", True))
+
+    def test_origen_de_ip_tambien_en_lecturas_no_autenticas(self):
+        self.client.get(f"/v?e={NXP_PICC}&c=0000000000000000", HTTP_X_REAL_IP="2.2.2.2")
+        s = Scan.objects.latest("id")
+        self.assertEqual((s.ip, s.resultado), ("2.2.2.2", "falso"))
+        self.assertTrue(s.detalle.endswith("IP vía X-Real-IP"))
+
     def test_autentica_redirige_con_cookie_y_cabeceras(self):
         r = self.client.get(f"/v?e={NXP_PICC}&c={NXP_MAC}")
         self.assertEqual(r.status_code, 303)
